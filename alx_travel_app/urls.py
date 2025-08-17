@@ -16,7 +16,11 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path
+from listings.views import InitiatePaymentView, VerifyPaymentView
+
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path("api/payments/initiate", InitiatePaymentView.as_view(), name="initiate-payment"),
+    path("api/payments/verify/<str:tx_ref>/", VerifyPaymentView.as_view(), name="verify-payment"),
 ]

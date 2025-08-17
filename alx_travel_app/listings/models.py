@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator, MaxValueValidator
 from decimal import Decimal
 import uuid
+from django.utils import timezone
 
 
 class Listing(models.Model):
@@ -203,3 +204,56 @@ class Review(models.Model):
     
     def __str__(self):
         return f"Review by {self.user.username} for {self.property.title} - {self.rating}/5"
+    
+class Payment(models.Model):
+    """
+    Tracks a payment attempt/transaction made via Chapa.
+    """
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        COMPLETED = "COMPLETED", "Completed"
+        FAILED = "FAILED", "Failed"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    booking_reference = models.CharField(max_length=64, db_index=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=10, default="ETB")  # e.g., ETB, USD
+    customer_email = models.EmailField()
+    customer_name = models.CharField(max_length=150, blank=True)
+
+    # Your unique reference you pass to Chapa. Must be unique.
+    tx_ref = models.CharField(max_length=100, unique=True)
+
+    # Optional: Chapa may return an internal transaction id
+    chapa_txn_id = models.CharField(max_length=100, blank=True, null=True)
+
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    checkout_url = models.URLField(blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    verified_at = models.DateTimeField(blank=True, null=True)
+
+    # Keep raw payloads for audit/debug
+    raw_initialize_response = models.JSONField(blank=True, null=True)
+    raw_verify_response = models.JSONField(blank=True, null=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def mark_completed(self, raw=None):
+        self.status = self.Status.COMPLETED
+        self.verified_at = timezone.now()
+        if raw is not None:
+            self.raw_verify_response = raw
+        self.save(update_fields=["status", "verified_at", "raw_verify_response"])
+
+    def mark_failed(self, raw=None):
+        self.status = self.Status.FAILED
+        if raw is not None:
+            self.raw_verify_response = raw
+        self.save(update_fields=["status", "raw_verify_response"])
+
+    def __str__(self):
+        return f"{self.booking_reference} | {self.tx_ref} | {self.status}"
